@@ -2,7 +2,7 @@
     "name": "wkvs/wkvs-essentials",
     "type": "library",
     "description": "A library with essential functions for WKVS",
-    "keywords": ["log", "logging", "database"],
+    "keywords": ["database"],
     "homepage": "https://wkvs.ch/",
     "license": "MIT",
     "require": {
