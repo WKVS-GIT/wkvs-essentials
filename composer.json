@@ -1,0 +1,17 @@
+{
+    "name": "wkvs/wkvs-essentials",
+    "type": "library",
+    "description": "A library with essential functions for WKVS",
+    "keywords": ["log", "logging", "database"],
+    "homepage": "https://wkvs.ch/",
+    "license": "MIT",
+    "require": {
+        "php": ">=8.5",
+        "ext-mysqli": "*"
+    },
+    "autoload": {
+        "psr-4": {
+            "Wkvs\\Essentials\\": "src/"
+        }
+    }
+}
