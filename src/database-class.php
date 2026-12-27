@@ -2,18 +2,16 @@
 
 declare(strict_types=1);
 
-use Exception;
-use mysqli;
+namespace Wkvs\Essentials;
+use \mysqli;
 use Throwable;
-
-class DatabaseException extends Exception
-{
-}
+use Wkvs\Essentials\DatabaseException;
+use Wkvs\Essentials\User;
 
 /**
  * Database helper class for WKVS MySQLi operations.
  */
-class database
+class Database
 {
     private mysqli $db_conn;
 
@@ -24,7 +22,7 @@ class database
      * @return bool True when the connection succeeds, or false when $return is true and connection fails.
      * @throws DatabaseException When connection fails and $return is false.
      */
-    public function connect_public(bool $return = false): bool
+    public function connectPublic(bool $return = false): bool
     {
         try {
             $this->connect(false);
@@ -46,7 +44,7 @@ class database
      * @return bool True when the connection succeeds, or false when $return is true and connection fails.
      * @throws DatabaseException When connection fails and $return is false.
      */
-    public function connect_loged_in(string $login_type, bool $return = false): bool
+    public function connectLogedIn(string $login_type, bool $return = false): bool
     {
         $allowedRoles = ['kampfrichter', 'trainer', 'wk_leitung'];
         if (!in_array($login_type, $allowedRoles, true)) {
@@ -58,11 +56,9 @@ class database
             throw new DatabaseException('Ungültige Benutzerrolle.');
         }
 
-        require_once __DIR__ . '/../session_functions.php';
+        User::iniWkvsSession();
 
-        ini_wkvs_session();
-
-        check_user_permission($login_type);
+        User::checkUserPermission($login_type);
 
         try {
             $this->connect(true);
@@ -85,11 +81,8 @@ class database
      */
     private function connect(bool $isLoggedIn = false): void
     {
-        if (!function_exists('load_env_file')) {
-            require_once __DIR__ . '/../fetch-env-file.php';
-        }
 
-        load_env_file($isLoggedIn ? '.env.db-wkvs-user' : '.env.db-guest');
+        Tools::loadEnvFile($isLoggedIn ? '.env.db-wkvs-user' : '.env.db-guest');
 
         $host = (string) ($_ENV['DB_HOST'] ?? '');
         $user = (string) ($isLoggedIn ? ($_ENV['DB_USER'] ?? '') : ($_ENV['DB_GUEST_USER'] ?? ''));
@@ -326,7 +319,7 @@ class database
      * @return mixed The retrieved value, or null if no row is found.
      * @throws DatabaseException When statement preparation, binding, or execution fails.
      */
-    public function get_single_value(string $sql, array $params = []): mixed
+    public function getSingleValue(string $sql, array $params = []): mixed
     {
         $this->assertConnection();
 
@@ -378,7 +371,7 @@ class database
      * @return string|null The variable value, or null if not found.
      * @throws DatabaseException When input is invalid or statement preparation/execution fails.
      */
-    public function get_variable(array|string $params = []): ?string
+    public function getVariable(array|string $params = []): ?string
     {
         $this->assertConnection();
 
@@ -444,7 +437,7 @@ class database
      * @return bool True when the operation succeeds.
      * @throws DatabaseException When input is invalid or statement preparation/execution fails.
      */
-    public function update_variable(string $table, array $params = []): bool
+    public function updateVariable(string $table, array $params = []): bool
     {
         $this->assertConnection();
         $cleanTable = $this->sanitizeIdentifier($table);
@@ -504,7 +497,7 @@ class database
      * @return bool True if at least one row matches, false otherwise.
      * @throws DatabaseException When statement preparation, binding, or execution fails.
      */
-    public function check_if_value_exists(string $table, string $where, array $params = []): bool
+    public function checkIfValueExists(string $table, string $where, array $params = []): bool
     {
         $this->assertConnection();
         $cleanTable = $this->sanitizeIdentifier($table);
@@ -559,7 +552,7 @@ class database
      * @return int Number of affected rows.
      * @throws DatabaseException When statement preparation, binding, or execution fails.
      */
-    public function execute_safe_sql(string $sql, array $params = []): int
+    public function executeSafeSql(string $sql, array $params = []): int
     {
         $this->assertConnection();
 
@@ -604,7 +597,7 @@ class database
      * @return void
      * @throws DatabaseException When starting the transaction fails.
      */
-    public function begin_transaction(): void
+    public function beginTransaction(): void
     {
         $this->assertConnection();
 
@@ -874,7 +867,7 @@ class database
             $sql .= ' WHERE ' . implode(' AND ', $conditions);
         }
 
-        $count = $this->get_single_value($sql, $params);
+        $count = $this->getSingleValue($sql, $params);
         return (int) ($count ?? 0);
     }
 
@@ -957,7 +950,7 @@ class database
     public function transactional(callable $callback): mixed
     {
         $this->assertConnection();
-        $this->begin_transaction();
+        $this->beginTransaction();
 
         try {
             $result = $callback($this);
