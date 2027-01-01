@@ -541,8 +541,8 @@ class Database
         $keyStr = (string) $varKey;
         $valStr = is_bool($value) ? ($value ? '1' : '0') : (string) $value;
 
-        $sql = "INSERT INTO `{$cleanTable}` (`name`, `value`) VALUES (?, ?) AS new_row
-                ON DUPLICATE KEY UPDATE `value` = new_row.`value`";
+        $sql = "INSERT INTO `{$cleanTable}` (`name`, `value`) VALUES (?, ?)
+                ON DUPLICATE KEY UPDATE `value` = ?";
 
         try {
             $stmt = $this->db_conn->prepare($sql);
@@ -550,7 +550,7 @@ class Database
                 throw new DatabaseException('Datenbankabfrage konnte nicht vorbereitet werden.', (int) $this->db_conn->errno);
             }
 
-            if (!$stmt->bind_param('ss', $keyStr, $valStr)) {
+            if (!$stmt->bind_param('sss', $keyStr, $valStr, $valStr)) {
                 $errno = (int) ($stmt->errno ?: $this->db_conn->errno);
                 $stmt->close();
                 throw new DatabaseException('Parameter konnten nicht gebunden werden.', $errno);
