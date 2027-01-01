@@ -6,6 +6,29 @@ namespace Wkvs\Essentials;
 
 class User
 {
+    private static function handleError(
+        int $httpCode,
+        string $message,
+        bool $throwException,
+        bool $json = false
+    ): void {
+        if ($throwException) {
+            throw new WkvsException($httpCode, $message);
+        }
+
+        http_response_code($httpCode);
+        if (!headers_sent()) {
+            header($json ? 'Content-Type: application/json; charset=utf-8' : 'Content-Type: text/plain; charset=utf-8');
+        }
+
+        if ($json) {
+            echo json_encode(['success' => false, 'message' => $message], JSON_UNESCAPED_UNICODE);
+        } else {
+            echo $message;
+        }
+        exit;
+    }
+
     public static function shouldUseSecureCookie(?bool $allowInsecureLanHttp = null): bool
     {
         if (!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off') {
@@ -234,10 +257,10 @@ class User
         return $_SESSION['public_csrf_token'];
     }
 
-    public static function verifyCsrf(): void
+    public static function verifyCsrf(bool $throwException = true, bool $json = false): void
     {
         if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
-            throw new WkvsException(405, 'Access Denied: Invalid Request Type.');
+            self::handleError(405, 'Access Denied: Invalid Request Type.', $throwException, $json);
         }
 
         $sessionToken = $_SESSION['csrf_token'] ?? null;
@@ -248,14 +271,14 @@ class User
             !is_string($requestToken) || $requestToken === '' ||
             !hash_equals($sessionToken, $requestToken)
         ) {
-            throw new WkvsException(403, 'Access Denied: Invalid CSRF Token.');
+            self::handleError(403, 'Access Denied: Invalid CSRF Token.', $throwException, $json);
         }
     }
 
-    public static function verifyDeleteCsrf(array $_DELETE): void
+    public static function verifyDeleteCsrf(array $_DELETE, bool $throwException = true, bool $json = false): void
     {
         if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'DELETE') {
-            throw new WkvsException(405, 'Access Denied: Invalid Request Type.');
+            self::handleError(405, 'Access Denied: Invalid Request Type.', $throwException, $json);
         }
 
         $sessionToken = $_SESSION['csrf_token'] ?? null;
@@ -266,14 +289,17 @@ class User
             !is_string($requestToken) || $requestToken === '' ||
             !hash_equals($sessionToken, $requestToken)
         ) {
-            throw new WkvsException(403, 'Access Denied: Invalid CSRF Token.');
+            self::handleError(403, 'Access Denied: Invalid CSRF Token.', $throwException, $json);
         }
     }
 
-    public static function verifyPublicCsrf(bool $allowAuthTokenFallback = false): void
-    {
+    public static function verifyPublicCsrf(
+        bool $allowAuthTokenFallback = false,
+        bool $throwException = true,
+        bool $json = false
+    ): void {
         if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
-            throw new WkvsException(405, 'Access Denied: Invalid Request Type.');
+            self::handleError(405, 'Access Denied: Invalid Request Type.', $throwException, $json);
         }
 
         $publicSessionToken = $_SESSION['public_csrf_token'] ?? null;
@@ -300,15 +326,19 @@ class User
             }
         }
 
-        throw new WkvsException(403, 'Access Denied: Invalid CSRF Token.');
+        self::handleError(403, 'Access Denied: Invalid CSRF Token.', $throwException, $json);
     }
 
-    public static function checkUserPermission(string $type, bool $return = false): bool
-    {
+    public static function checkUserPermission(
+        string $type,
+        bool $return = false,
+        bool $throwException = true,
+        bool $json = false
+    ): bool {
         $allowedUserTypes = ['trainer', 'kampfrichter', 'wk_leitung', 'access'];
 
         if (!in_array($type, $allowedUserTypes, true)) {
-            throw new WkvsException(500, 'Invalid User Type Configuration');
+            self::handleError(500, 'Invalid User Type Configuration', $throwException, $json);
         }
 
         $accessKey = "access_granted_{$type}";
@@ -320,25 +350,28 @@ class User
         $is_ok = $hasAccess && $hasValidId;
 
         if (!$return && !$is_ok) {
-            throw new WkvsException(403, 'Access Denied');
+            self::handleError(403, 'Access Denied', $throwException, $json);
         }
 
         return $is_ok;
     }
 
-    public static function checkMultipleAllowedPermissions(array $types): void
-    {
+    public static function checkMultipleAllowedPermissions(
+        array $types,
+        bool $throwException = true,
+        bool $json = false
+    ): void {
         $authorized = false;
 
         foreach ($types as $type) {
-            if (self::checkUserPermission($type, true)) {
+            if (self::checkUserPermission($type, true, $throwException, $json)) {
                 $authorized = true;
                 break;
             }
         }
 
         if (!$authorized) {
-            throw new WkvsException(403, 'Access Denied.');
+            self::handleError(403, 'Access Denied.', $throwException, $json);
         }
     }
 }
