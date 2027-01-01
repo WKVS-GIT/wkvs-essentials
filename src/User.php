@@ -84,11 +84,10 @@ class User
 
         $is_ok = $hasAccess && $hasValidId;
 
-        if ($return) {
-            return $is_ok;
-        } elseif (!$is_ok) {
+        if (!$return && !$is_ok) {
             throw new WkvsException(403, "Access Denied");
         }
+        return $is_ok;
     }
 
 
