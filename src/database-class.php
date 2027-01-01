@@ -32,21 +32,21 @@ class Database
             if ($return) {
                 return false;
             }
-            throw new DatabaseException('Verbindung zur Datenbank fehlgeschlagen.');
+            throw new DatabaseException('Verbindung zur Datenbank fehlgeschlagen.', (int) $e->getCode(), $e);
         }
     }
 
     /**
      * Connects using authenticated WKVS user credentials (includes DELETE permissions).
      *
-     * @param string $login_type Role identifier ("kampfrichter", "trainer", "wk_leitung").
+     * @param string $login_type Role identifier ("kampfrichter", "trainer", "wk_leitung", "websocket").
      * @param bool $return When true, returns false on failure instead of throwing DatabaseException.
      * @return bool True when the connection succeeds, or false when $return is true and connection fails.
      * @throws DatabaseException When connection fails and $return is false.
      */
     public function connectLogedIn(string $login_type, bool $return = false): bool
     {
-        $allowedRoles = ['kampfrichter', 'trainer', 'wk_leitung'];
+        $allowedRoles = ['kampfrichter', 'trainer', 'wk_leitung', 'websocket'];
         if (!in_array($login_type, $allowedRoles, true)) {
             error_log('Invalid login type provided: ' . $login_type);
             if ($return) {
@@ -68,7 +68,7 @@ class Database
             if ($return) {
                 return false;
             }
-            throw new DatabaseException('Verbindung zur Datenbank fehlgeschlagen.');
+            throw new DatabaseException('Verbindung zur Datenbank fehlgeschlagen.', (int) $e->getCode(), $e);
         }
     }
 
@@ -81,7 +81,6 @@ class Database
      */
     private function connect(bool $isLoggedIn = false): void
     {
-
         Tools::loadEnvFile($isLoggedIn ? '.env.db-wkvs-user' : '.env.db-guest');
 
         $host = (string) ($_ENV['DB_HOST'] ?? '');
@@ -99,12 +98,17 @@ class Database
             $mysqli = new mysqli($host, $user, $password, $database_name, $port);
         } catch (Throwable $e) {
             error_log('MySQLi instantiation failed: ' . $e->getMessage());
-            throw new DatabaseException('Verbindung zur Datenbank fehlgeschlagen.');
+            throw new DatabaseException('Verbindung zur Datenbank fehlgeschlagen.', (int) $e->getCode(), $e);
         }
 
         if ($mysqli->connect_errno) {
             error_log('MySQLi connect_errno (' . $mysqli->connect_errno . '): ' . $mysqli->connect_error);
-            throw new DatabaseException('Verbindung zur Datenbank fehlgeschlagen.');
+            throw new DatabaseException('Verbindung zur Datenbank fehlgeschlagen.', (int) $mysqli->connect_errno);
+        }
+
+        if (!$mysqli->set_charset('utf8mb4')) {
+            error_log('MySQLi set_charset failed: ' . $mysqli->error);
+            throw new DatabaseException('Datenbankzeichensatz konnte nicht gesetzt werden.', (int) $mysqli->errno);
         }
 
         $this->db_conn = $mysqli;
@@ -148,18 +152,20 @@ class Database
         try {
             $stmt = $this->db_conn->prepare($sql);
             if ($stmt === false) {
-                throw new DatabaseException('Datenbankabfrage konnte nicht vorbereitet werden.');
+                throw new DatabaseException('Datenbankabfrage konnte nicht vorbereitet werden.', (int) $this->db_conn->errno);
             }
 
             $types = $this->buildParamTypes($params);
             if (!$stmt->bind_param($types, ...$params)) {
+                $errno = (int) ($stmt->errno ?: $this->db_conn->errno);
                 $stmt->close();
-                throw new DatabaseException('Parameter konnten nicht gebunden werden.');
+                throw new DatabaseException('Parameter konnten nicht gebunden werden.', $errno);
             }
 
             if (!$stmt->execute()) {
+                $errno = (int) ($stmt->errno ?: $this->db_conn->errno);
                 $stmt->close();
-                throw new DatabaseException('Datenbankabfrage fehlgeschlagen.');
+                throw new DatabaseException('Datenbankabfrage fehlgeschlagen.', $errno);
             }
 
             $affectedRows = $stmt->affected_rows;
@@ -170,7 +176,8 @@ class Database
             throw $e;
         } catch (Throwable $e) {
             error_log('Database update failed: ' . $e->getMessage());
-            throw new DatabaseException('Datenbankabfrage fehlgeschlagen.');
+            $errno = (int) ($e->getCode() ?: $this->db_conn->errno);
+            throw new DatabaseException('Datenbankabfrage fehlgeschlagen.', $errno, $e);
         }
     }
 
@@ -204,18 +211,20 @@ class Database
         try {
             $stmt = $this->db_conn->prepare($sql);
             if ($stmt === false) {
-                throw new DatabaseException('Datenbankabfrage konnte nicht vorbereitet werden.');
+                throw new DatabaseException('Datenbankabfrage konnte nicht vorbereitet werden.', (int) $this->db_conn->errno);
             }
 
             $types = $this->buildParamTypes($params);
             if (!$stmt->bind_param($types, ...$params)) {
+                $errno = (int) ($stmt->errno ?: $this->db_conn->errno);
                 $stmt->close();
-                throw new DatabaseException('Parameter konnten nicht gebunden werden.');
+                throw new DatabaseException('Parameter konnten nicht gebunden werden.', $errno);
             }
 
             if (!$stmt->execute()) {
+                $errno = (int) ($stmt->errno ?: $this->db_conn->errno);
                 $stmt->close();
-                throw new DatabaseException('Datenbankabfrage fehlgeschlagen.');
+                throw new DatabaseException('Datenbankabfrage fehlgeschlagen.', $errno);
             }
 
             $stmt->close();
@@ -223,7 +232,8 @@ class Database
             throw $e;
         } catch (Throwable $e) {
             error_log('Database delete failed: ' . $e->getMessage());
-            throw new DatabaseException('Datenbankabfrage fehlgeschlagen.');
+            $errno = (int) ($e->getCode() ?: $this->db_conn->errno);
+            throw new DatabaseException('Datenbankabfrage fehlgeschlagen.', $errno, $e);
         }
     }
 
@@ -277,26 +287,29 @@ class Database
         try {
             $stmt = $this->db_conn->prepare($sql);
             if ($stmt === false) {
-                throw new DatabaseException('Datenbankabfrage konnte nicht vorbereitet werden.');
+                throw new DatabaseException('Datenbankabfrage konnte nicht vorbereitet werden.', (int) $this->db_conn->errno);
             }
 
             if (!empty($params)) {
                 $types = $this->buildParamTypes($params);
                 if (!$stmt->bind_param($types, ...$params)) {
+                    $errno = (int) ($stmt->errno ?: $this->db_conn->errno);
                     $stmt->close();
-                    throw new DatabaseException('Parameter konnten nicht gebunden werden.');
+                    throw new DatabaseException('Parameter konnten nicht gebunden werden.', $errno);
                 }
             }
 
             if (!$stmt->execute()) {
+                $errno = (int) ($stmt->errno ?: $this->db_conn->errno);
                 $stmt->close();
-                throw new DatabaseException('Datenbankabfrage fehlgeschlagen.');
+                throw new DatabaseException('Datenbankabfrage fehlgeschlagen.', $errno);
             }
 
             $result = $stmt->get_result();
             if ($result === false) {
+                $errno = (int) ($stmt->errno ?: $this->db_conn->errno);
                 $stmt->close();
-                throw new DatabaseException('Ergebnis konnte nicht abgerufen werden.');
+                throw new DatabaseException('Ergebnis konnte nicht abgerufen werden.', $errno);
             }
 
             $rows = $result->fetch_all(MYSQLI_ASSOC);
@@ -307,7 +320,66 @@ class Database
             throw $e;
         } catch (Throwable $e) {
             error_log('Database select failed: ' . $e->getMessage());
-            throw new DatabaseException('Datenbankabfrage fehlgeschlagen.');
+            $errno = (int) ($e->getCode() ?: $this->db_conn->errno);
+            throw new DatabaseException('Datenbankabfrage fehlgeschlagen.', $errno, $e);
+        }
+    }
+
+    /**
+     * Executes a parameterized SQL SELECT query (supporting JOINs, GROUP BY, subqueries, etc.)
+     * and returns all result rows as associative arrays.
+     *
+     * @param string $sql Parameterized SQL SELECT statement.
+     * @param array<int, mixed> $params Bound parameter values.
+     * @return array<int, array<string, mixed>> Array of associative result rows.
+     * @throws DatabaseException When statement preparation, binding, or execution fails.
+     */
+    public function selectRaw(string $sql, array $params = []): array
+    {
+        $this->assertConnection();
+
+        if (trim($sql) === '') {
+            throw new DatabaseException('SQL-Abfrage darf nicht leer sein.');
+        }
+
+        try {
+            $stmt = $this->db_conn->prepare($sql);
+            if ($stmt === false) {
+                throw new DatabaseException('Datenbankabfrage konnte nicht vorbereitet werden.', (int) $this->db_conn->errno);
+            }
+
+            if (!empty($params)) {
+                $types = $this->buildParamTypes($params);
+                if (!$stmt->bind_param($types, ...$params)) {
+                    $errno = (int) ($stmt->errno ?: $this->db_conn->errno);
+                    $stmt->close();
+                    throw new DatabaseException('Parameter konnten nicht gebunden werden.', $errno);
+                }
+            }
+
+            if (!$stmt->execute()) {
+                $errno = (int) ($stmt->errno ?: $this->db_conn->errno);
+                $stmt->close();
+                throw new DatabaseException('Datenbankabfrage fehlgeschlagen.', $errno);
+            }
+
+            $result = $stmt->get_result();
+            if ($result === false) {
+                $errno = (int) ($stmt->errno ?: $this->db_conn->errno);
+                $stmt->close();
+                throw new DatabaseException('Ergebnis konnte nicht abgerufen werden.', $errno);
+            }
+
+            $rows = $result->fetch_all(MYSQLI_ASSOC);
+            $stmt->close();
+
+            return is_array($rows) ? $rows : [];
+        } catch (DatabaseException $e) {
+            throw $e;
+        } catch (Throwable $e) {
+            error_log('Database selectRaw failed: ' . $e->getMessage());
+            $errno = (int) ($e->getCode() ?: $this->db_conn->errno);
+            throw new DatabaseException('Datenbankabfrage fehlgeschlagen.', $errno, $e);
         }
     }
 
@@ -326,33 +398,36 @@ class Database
         try {
             $stmt = $this->db_conn->prepare($sql);
             if ($stmt === false) {
-                throw new DatabaseException('Datenbankabfrage konnte nicht vorbereitet werden.');
+                throw new DatabaseException('Datenbankabfrage konnte nicht vorbereitet werden.', (int) $this->db_conn->errno);
             }
 
             if (!empty($params)) {
                 $types = $this->buildParamTypes($params);
                 if (!$stmt->bind_param($types, ...$params)) {
+                    $errno = (int) ($stmt->errno ?: $this->db_conn->errno);
                     $stmt->close();
-                    throw new DatabaseException('Parameter konnten nicht gebunden werden.');
+                    throw new DatabaseException('Parameter konnten nicht gebunden werden.', $errno);
                 }
             }
 
             if (!$stmt->execute()) {
+                $errno = (int) ($stmt->errno ?: $this->db_conn->errno);
                 $stmt->close();
-                throw new DatabaseException('Datenbankabfrage fehlgeschlagen.');
+                throw new DatabaseException('Datenbankabfrage fehlgeschlagen.', $errno);
             }
 
             $value = null;
             if (!$stmt->bind_result($value)) {
+                $errno = (int) ($stmt->errno ?: $this->db_conn->errno);
                 $stmt->close();
-                throw new DatabaseException('Ergebnis konnte nicht gebunden werden.');
+                throw new DatabaseException('Ergebnis konnte nicht gebunden werden.', $errno);
             }
 
             $fetched = $stmt->fetch();
             $stmt->close();
 
             if ($fetched === false) {
-                throw new DatabaseException('Datenbankabfrage fehlgeschlagen.');
+                throw new DatabaseException('Datenbankabfrage fehlgeschlagen.', (int) $this->db_conn->errno);
             }
 
             return $fetched === null ? null : $value;
@@ -360,7 +435,8 @@ class Database
             throw $e;
         } catch (Throwable $e) {
             error_log('Database get_single_value failed: ' . $e->getMessage());
-            throw new DatabaseException('Datenbankabfrage fehlgeschlagen.');
+            $errno = (int) ($e->getCode() ?: $this->db_conn->errno);
+            throw new DatabaseException('Datenbankabfrage fehlgeschlagen.', $errno, $e);
         }
     }
 
@@ -368,12 +444,14 @@ class Database
      * Retrieves a single configuration variable value by name from the variables table.
      *
      * @param array<int, string>|string $params Variable name as a string or a single-element array.
+     * @param string $table Variables table name (defaults to "variables").
      * @return string|null The variable value, or null if not found.
      * @throws DatabaseException When input is invalid or statement preparation/execution fails.
      */
-    public function getVariable(array|string $params = []): ?string
+    public function getVariable(array|string $params = [], string $table = 'variables'): ?string
     {
         $this->assertConnection();
+        $cleanTable = $this->sanitizeIdentifier($table);
 
         if (is_string($params)) {
             $name = $params;
@@ -388,32 +466,35 @@ class Database
         }
 
         try {
-            $stmt = $this->db_conn->prepare('SELECT `value` FROM `variables` WHERE `name` = ? LIMIT 1');
+            $stmt = $this->db_conn->prepare("SELECT `value` FROM `{$cleanTable}` WHERE `name` = ? LIMIT 1");
             if ($stmt === false) {
-                throw new DatabaseException('Datenbankabfrage konnte nicht vorbereitet werden.');
+                throw new DatabaseException('Datenbankabfrage konnte nicht vorbereitet werden.', (int) $this->db_conn->errno);
             }
 
             if (!$stmt->bind_param('s', $name)) {
+                $errno = (int) ($stmt->errno ?: $this->db_conn->errno);
                 $stmt->close();
-                throw new DatabaseException('Parameter konnten nicht gebunden werden.');
+                throw new DatabaseException('Parameter konnten nicht gebunden werden.', $errno);
             }
 
             if (!$stmt->execute()) {
+                $errno = (int) ($stmt->errno ?: $this->db_conn->errno);
                 $stmt->close();
-                throw new DatabaseException('Datenbankabfrage fehlgeschlagen.');
+                throw new DatabaseException('Datenbankabfrage fehlgeschlagen.', $errno);
             }
 
             $value = null;
             if (!$stmt->bind_result($value)) {
+                $errno = (int) ($stmt->errno ?: $this->db_conn->errno);
                 $stmt->close();
-                throw new DatabaseException('Ergebnis konnte nicht gebunden werden.');
+                throw new DatabaseException('Ergebnis konnte nicht gebunden werden.', $errno);
             }
 
             $fetched = $stmt->fetch();
             $stmt->close();
 
             if ($fetched === false) {
-                throw new DatabaseException('Datenbankabfrage fehlgeschlagen.');
+                throw new DatabaseException('Datenbankabfrage fehlgeschlagen.', (int) $this->db_conn->errno);
             }
 
             if ($fetched === null || $value === null) {
@@ -425,7 +506,8 @@ class Database
             throw $e;
         } catch (Throwable $e) {
             error_log('Database get_variable failed: ' . $e->getMessage());
-            throw new DatabaseException('Datenbankabfrage fehlgeschlagen.');
+            $errno = (int) ($e->getCode() ?: $this->db_conn->errno);
+            throw new DatabaseException('Datenbankabfrage fehlgeschlagen.', $errno, $e);
         }
     }
 
@@ -465,17 +547,19 @@ class Database
         try {
             $stmt = $this->db_conn->prepare($sql);
             if ($stmt === false) {
-                throw new DatabaseException('Datenbankabfrage konnte nicht vorbereitet werden.');
+                throw new DatabaseException('Datenbankabfrage konnte nicht vorbereitet werden.', (int) $this->db_conn->errno);
             }
 
             if (!$stmt->bind_param('ss', $keyStr, $valStr)) {
+                $errno = (int) ($stmt->errno ?: $this->db_conn->errno);
                 $stmt->close();
-                throw new DatabaseException('Parameter konnten nicht gebunden werden.');
+                throw new DatabaseException('Parameter konnten nicht gebunden werden.', $errno);
             }
 
             if (!$stmt->execute()) {
+                $errno = (int) ($stmt->errno ?: $this->db_conn->errno);
                 $stmt->close();
-                throw new DatabaseException('Datenbankabfrage fehlgeschlagen.');
+                throw new DatabaseException('Datenbankabfrage fehlgeschlagen.', $errno);
             }
 
             $stmt->close();
@@ -484,7 +568,8 @@ class Database
             throw $e;
         } catch (Throwable $e) {
             error_log('Database update_variable failed: ' . $e->getMessage());
-            throw new DatabaseException('Datenbankabfrage fehlgeschlagen.');
+            $errno = (int) ($e->getCode() ?: $this->db_conn->errno);
+            throw new DatabaseException('Datenbankabfrage fehlgeschlagen.', $errno, $e);
         }
     }
 
@@ -511,25 +596,28 @@ class Database
         try {
             $stmt = $this->db_conn->prepare($sql);
             if ($stmt === false) {
-                throw new DatabaseException('Datenbankabfrage konnte nicht vorbereitet werden.');
+                throw new DatabaseException('Datenbankabfrage konnte nicht vorbereitet werden.', (int) $this->db_conn->errno);
             }
 
             if (!empty($params)) {
                 $types = $this->buildParamTypes($params);
                 if (!$stmt->bind_param($types, ...$params)) {
+                    $errno = (int) ($stmt->errno ?: $this->db_conn->errno);
                     $stmt->close();
-                    throw new DatabaseException('Parameter konnten nicht gebunden werden.');
+                    throw new DatabaseException('Parameter konnten nicht gebunden werden.', $errno);
                 }
             }
 
             if (!$stmt->execute()) {
+                $errno = (int) ($stmt->errno ?: $this->db_conn->errno);
                 $stmt->close();
-                throw new DatabaseException('Datenbankabfrage fehlgeschlagen.');
+                throw new DatabaseException('Datenbankabfrage fehlgeschlagen.', $errno);
             }
 
             if (!$stmt->store_result()) {
+                $errno = (int) ($stmt->errno ?: $this->db_conn->errno);
                 $stmt->close();
-                throw new DatabaseException('Ergebnis konnte nicht gespeichert werden.');
+                throw new DatabaseException('Ergebnis konnte nicht gespeichert werden.', $errno);
             }
 
             $exists = $stmt->num_rows > 0;
@@ -540,7 +628,8 @@ class Database
             throw $e;
         } catch (Throwable $e) {
             error_log('Database check_if_value_exists failed: ' . $e->getMessage());
-            throw new DatabaseException('Datenbankabfrage fehlgeschlagen.');
+            $errno = (int) ($e->getCode() ?: $this->db_conn->errno);
+            throw new DatabaseException('Datenbankabfrage fehlgeschlagen.', $errno, $e);
         }
     }
 
@@ -563,20 +652,22 @@ class Database
         try {
             $stmt = $this->db_conn->prepare($sql);
             if ($stmt === false) {
-                throw new DatabaseException('Datenbankabfrage konnte nicht vorbereitet werden.');
+                throw new DatabaseException('Datenbankabfrage konnte nicht vorbereitet werden.', (int) $this->db_conn->errno);
             }
 
             if (!empty($params)) {
                 $types = $this->buildParamTypes($params);
                 if (!$stmt->bind_param($types, ...$params)) {
+                    $errno = (int) ($stmt->errno ?: $this->db_conn->errno);
                     $stmt->close();
-                    throw new DatabaseException('Parameter konnten nicht gebunden werden.');
+                    throw new DatabaseException('Parameter konnten nicht gebunden werden.', $errno);
                 }
             }
 
             if (!$stmt->execute()) {
+                $errno = (int) ($stmt->errno ?: $this->db_conn->errno);
                 $stmt->close();
-                throw new DatabaseException('Datenbankabfrage fehlgeschlagen.');
+                throw new DatabaseException('Datenbankabfrage fehlgeschlagen.', $errno);
             }
 
             $affectedRows = $stmt->affected_rows;
@@ -587,7 +678,8 @@ class Database
             throw $e;
         } catch (Throwable $e) {
             error_log('Database execute_safe_sql failed: ' . $e->getMessage());
-            throw new DatabaseException('Datenbankabfrage fehlgeschlagen.');
+            $errno = (int) ($e->getCode() ?: $this->db_conn->errno);
+            throw new DatabaseException('Datenbankabfrage fehlgeschlagen.', $errno, $e);
         }
     }
 
@@ -603,13 +695,14 @@ class Database
 
         try {
             if (!$this->db_conn->begin_transaction()) {
-                throw new DatabaseException('Transaktion konnte nicht gestartet werden.');
+                throw new DatabaseException('Transaktion konnte nicht gestartet werden.', (int) $this->db_conn->errno);
             }
         } catch (DatabaseException $e) {
             throw $e;
         } catch (Throwable $e) {
             error_log('Database begin_transaction failed: ' . $e->getMessage());
-            throw new DatabaseException('Transaktion konnte nicht gestartet werden.');
+            $errno = (int) ($e->getCode() ?: $this->db_conn->errno);
+            throw new DatabaseException('Transaktion konnte nicht gestartet werden.', $errno, $e);
         }
     }
 
@@ -625,13 +718,14 @@ class Database
 
         try {
             if (!$this->db_conn->rollback()) {
-                throw new DatabaseException('Transaktion konnte nicht zurückgesetzt werden.');
+                throw new DatabaseException('Transaktion konnte nicht zurückgesetzt werden.', (int) $this->db_conn->errno);
             }
         } catch (DatabaseException $e) {
             throw $e;
         } catch (Throwable $e) {
             error_log('Database rollback failed: ' . $e->getMessage());
-            throw new DatabaseException('Transaktion konnte nicht zurückgesetzt werden.');
+            $errno = (int) ($e->getCode() ?: $this->db_conn->errno);
+            throw new DatabaseException('Transaktion konnte nicht zurückgesetzt werden.', $errno, $e);
         }
     }
 
@@ -647,13 +741,14 @@ class Database
 
         try {
             if (!$this->db_conn->commit()) {
-                throw new DatabaseException('Transaktion konnte nicht abgeschlossen werden.');
+                throw new DatabaseException('Transaktion konnte nicht abgeschlossen werden.', (int) $this->db_conn->errno);
             }
         } catch (DatabaseException $e) {
             throw $e;
         } catch (Throwable $e) {
             error_log('Database commit failed: ' . $e->getMessage());
-            throw new DatabaseException('Transaktion konnte nicht abgeschlossen werden.');
+            $errno = (int) ($e->getCode() ?: $this->db_conn->errno);
+            throw new DatabaseException('Transaktion konnte nicht abgeschlossen werden.', $errno, $e);
         }
     }
 
@@ -740,18 +835,20 @@ class Database
         try {
             $stmt = $this->db_conn->prepare($sql);
             if ($stmt === false) {
-                throw new DatabaseException('Datenbankabfrage konnte nicht vorbereitet werden.');
+                throw new DatabaseException('Datenbankabfrage konnte nicht vorbereitet werden.', (int) $this->db_conn->errno);
             }
 
             $types = $this->buildParamTypes($params);
             if (!$stmt->bind_param($types, ...$params)) {
+                $errno = (int) ($stmt->errno ?: $this->db_conn->errno);
                 $stmt->close();
-                throw new DatabaseException('Parameter konnten nicht gebunden werden.');
+                throw new DatabaseException('Parameter konnten nicht gebunden werden.', $errno);
             }
 
             if (!$stmt->execute()) {
+                $errno = (int) ($stmt->errno ?: $this->db_conn->errno);
                 $stmt->close();
-                throw new DatabaseException('Datenbankabfrage fehlgeschlagen.');
+                throw new DatabaseException('Datenbankabfrage fehlgeschlagen.', $errno);
             }
 
             $insertId = $this->db_conn->insert_id;
@@ -762,7 +859,8 @@ class Database
             throw $e;
         } catch (Throwable $e) {
             error_log('Database insert failed: ' . $e->getMessage());
-            throw new DatabaseException('Datenbankabfrage fehlgeschlagen.');
+            $errno = (int) ($e->getCode() ?: $this->db_conn->errno);
+            throw new DatabaseException('Datenbankabfrage fehlgeschlagen.', $errno, $e);
         }
     }
 
@@ -811,18 +909,20 @@ class Database
         try {
             $stmt = $this->db_conn->prepare($sql);
             if ($stmt === false) {
-                throw new DatabaseException('Datenbankabfrage konnte nicht vorbereitet werden.');
+                throw new DatabaseException('Datenbankabfrage konnte nicht vorbereitet werden.', (int) $this->db_conn->errno);
             }
 
             $types = $this->buildParamTypes($params);
             if (!$stmt->bind_param($types, ...$params)) {
+                $errno = (int) ($stmt->errno ?: $this->db_conn->errno);
                 $stmt->close();
-                throw new DatabaseException('Parameter konnten nicht gebunden werden.');
+                throw new DatabaseException('Parameter konnten nicht gebunden werden.', $errno);
             }
 
             if (!$stmt->execute()) {
+                $errno = (int) ($stmt->errno ?: $this->db_conn->errno);
                 $stmt->close();
-                throw new DatabaseException('Datenbankabfrage fehlgeschlagen.');
+                throw new DatabaseException('Datenbankabfrage fehlgeschlagen.', $errno);
             }
 
             $affectedRows = $stmt->affected_rows;
@@ -833,7 +933,8 @@ class Database
             throw $e;
         } catch (Throwable $e) {
             error_log('Database insert_many failed: ' . $e->getMessage());
-            throw new DatabaseException('Datenbankabfrage fehlgeschlagen.');
+            $errno = (int) ($e->getCode() ?: $this->db_conn->errno);
+            throw new DatabaseException('Datenbankabfrage fehlgeschlagen.', $errno, $e);
         }
     }
 
@@ -906,25 +1007,28 @@ class Database
         try {
             $stmt = $this->db_conn->prepare($sql);
             if ($stmt === false) {
-                throw new DatabaseException('Datenbankabfrage konnte nicht vorbereitet werden.');
+                throw new DatabaseException('Datenbankabfrage konnte nicht vorbereitet werden.', (int) $this->db_conn->errno);
             }
 
             if (!empty($params)) {
                 $types = $this->buildParamTypes($params);
                 if (!$stmt->bind_param($types, ...$params)) {
+                    $errno = (int) ($stmt->errno ?: $this->db_conn->errno);
                     $stmt->close();
-                    throw new DatabaseException('Parameter konnten nicht gebunden werden.');
+                    throw new DatabaseException('Parameter konnten nicht gebunden werden.', $errno);
                 }
             }
 
             if (!$stmt->execute()) {
+                $errno = (int) ($stmt->errno ?: $this->db_conn->errno);
                 $stmt->close();
-                throw new DatabaseException('Datenbankabfrage fehlgeschlagen.');
+                throw new DatabaseException('Datenbankabfrage fehlgeschlagen.', $errno);
             }
 
             if (!$stmt->store_result()) {
+                $errno = (int) ($stmt->errno ?: $this->db_conn->errno);
                 $stmt->close();
-                throw new DatabaseException('Ergebnis konnte nicht gespeichert werden.');
+                throw new DatabaseException('Ergebnis konnte nicht gespeichert werden.', $errno);
             }
 
             $found = $stmt->num_rows > 0;
@@ -935,7 +1039,8 @@ class Database
             throw $e;
         } catch (Throwable $e) {
             error_log('Database exists failed: ' . $e->getMessage());
-            throw new DatabaseException('Datenbankabfrage fehlgeschlagen.');
+            $errno = (int) ($e->getCode() ?: $this->db_conn->errno);
+            throw new DatabaseException('Datenbankabfrage fehlgeschlagen.', $errno, $e);
         }
     }
 
@@ -963,7 +1068,8 @@ class Database
             } catch (Throwable $rollbackError) {
                 error_log('Transaction rollback failed: ' . $rollbackError->getMessage());
             }
-            throw new DatabaseException('Transaktion konnte nicht abgeschlossen werden.');
+            $errno = (int) ($e->getCode() ?: $this->db_conn->errno);
+            throw new DatabaseException('Transaktion konnte nicht abgeschlossen werden.', $errno, $e);
         }
     }
 
@@ -981,14 +1087,14 @@ class Database
 
         try {
             if (!$this->db_conn->close()) {
-                throw new DatabaseException('Datenbankverbindung konnte nicht geschlossen werden.');
+                throw new DatabaseException('Datenbankverbindung konnte nicht geschlossen werden.', (int) $this->db_conn->errno);
             }
         } catch (DatabaseException $e) {
             throw $e;
         } catch (Throwable $e) {
             error_log('Database close failed: ' . $e->getMessage());
-            throw new DatabaseException('Datenbankverbindung konnte nicht geschlossen werden.');
+            $errno = (int) ($e->getCode() ?: $this->db_conn->errno);
+            throw new DatabaseException('Datenbankverbindung konnte nicht geschlossen werden.', $errno, $e);
         }
     }
-
 }
