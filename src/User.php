@@ -27,7 +27,8 @@ class User
         if ($allowInsecureLanHttp === null) {
             $rawFlag = $_ENV['ALLOW_INSECURE_LAN_HTTP']
                 ?? $_SERVER['ALLOW_INSECURE_LAN_HTTP']
-                ?? getenv('ALLOW_INSECURE_LAN_HTTP');
+                ?? getenv('ALLOW_INSECURE_LAN_HTTP')
+                ?? false;
 
             if (is_bool($rawFlag)) {
                 $allowInsecureLanHttp = $rawFlag;
