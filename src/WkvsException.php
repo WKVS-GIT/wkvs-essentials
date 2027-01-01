@@ -20,7 +20,3 @@ class WkvsException extends Exception
         return $this->http_response_code;
     }
 }
-
-class DatabaseException extends Exception
-{
-}

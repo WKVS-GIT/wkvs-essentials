@@ -2,8 +2,6 @@
 
 namespace Wkvs\Essentials;
 
-use WkvsException;
-
 class User
 {
     public static function deleteSession(): void
